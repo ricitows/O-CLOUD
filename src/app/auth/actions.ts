@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { hasSupabaseConfig } from '@/lib/supabase/env';
+import { getAuthSiteUrl } from '@/lib/auth/site-url';
 
 const validEmail = (value: FormDataEntryValue | null): value is string =>
   typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 254;
@@ -22,8 +23,6 @@ const safeNext = (value: FormDataEntryValue | null) => {
     return '/';
   }
 };
-const siteUrl = () => process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
-
 export async function signIn(formData: FormData) {
   if (!hasSupabaseConfig()) redirect('/login?error=not-configured');
   const email = formData.get('email');
@@ -52,7 +51,7 @@ export async function signUp(formData: FormData) {
     email: email.trim().toLowerCase(),
     password,
     options: {
-      emailRedirectTo: `${siteUrl()}/auth/confirm?next=/`,
+      emailRedirectTo: `${getAuthSiteUrl()}/auth/confirm?next=/`,
       data: { display_name: displayNameValue.trim() },
     },
   });
@@ -67,7 +66,7 @@ export async function requestPasswordReset(formData: FormData) {
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-    redirectTo: `${siteUrl()}/auth/confirm?next=/update-password`,
+    redirectTo: `${getAuthSiteUrl()}/auth/confirm?next=/update-password`,
   });
   if (error) redirect('/forgot-password?error=reset-failed');
   redirect('/forgot-password?notice=check-email');
