@@ -253,14 +253,11 @@ a { color: var(--espresso); }
 .saved-outfit-foot { border-color: var(--line); }
 
 /* Reusable feedback, integrations, forms and editorial collage */
-.paid-opt-in, .collage-consent { border-color: #e5c9ce; border-radius: 5px; background: #fcf1f3; color: var(--espresso); font-size: 11px; line-height: 1.65; }
-.paid-opt-in input, .collage-consent input { accent-color: var(--espresso); }
-.paid-opt-in small, .collage-consent small { color: var(--muted); font-size: 10px; }
+.paid-opt-in { border-color: #e5c9ce; border-radius: 5px; background: #fcf1f3; color: var(--espresso); font-size: 11px; line-height: 1.65; }
+.paid-opt-in input { accent-color: var(--espresso); }
+.paid-opt-in small { color: var(--muted); font-size: 10px; }
 .advanced-settings, .advanced-settings summary { color: var(--espresso); font-size: 11px; }
 .advanced-settings>small { color: var(--muted); font-size: 10px; }
-.model-3d { border-top-color: var(--line); color: var(--espresso); }
-.model-3d>b { color: var(--muted); }
-.model-3d a { color: var(--espresso); }
 .weather-stylist { gap: 30px; margin-top: 23px; padding: 26px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 7px 22px rgb(62 39 35 / 4%); }
 .weather-stylist-copy h2 { color: var(--espresso); font-size: 32px; }
 .weather-stylist-copy p, .weather-result>p { color: var(--muted); font-size: 12px; }
@@ -277,7 +274,7 @@ a { color: var(--espresso); }
 .collage-heading { border-color: var(--line); }
 .collage-heading h2 { color: var(--espresso); }
 .collage-heading p { color: var(--muted); }
-.collage-select, .collage-consent { color: var(--espresso); }
+.collage-select { color: var(--espresso); }
 .collage-select select { min-height: 46px; border-color: var(--line); border-radius: 4px; color: var(--espresso); }
 .collage-artboard { border-color: var(--line); box-shadow: 0 8px 24px rgb(62 39 35 / 5%); }
 .collage-notice, .collage-success { border-radius: 5px; font-size: 11px; }
@@ -600,7 +597,6 @@ a { color: var(--espresso); }
 .garment-feature .garment-image { height: clamp(520px, 57vw, 760px); }
 .garment-feature .garment-image-caption>b { font-size: 32px; }
 .garment-edit-form { border-color: var(--line); border-radius: 0; padding: 13px; box-shadow: none; }
-.model-3d { margin-top: 7px; border-top-color: var(--line); padding-top: 10px; }
 .closet-empty-editorial { display: grid; min-height: 300px; grid-template-columns: minmax(220px, .75fr) minmax(0, 1.25fr); align-items: center; gap: 25px; padding: 30px 8%; text-align: left; }
 .closet-empty-editorial .empty-art { margin: 0 auto; }
 .closet-empty-editorial h2 { max-width: 480px; font-size: 37px; }

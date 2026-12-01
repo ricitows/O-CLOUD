@@ -1,4 +1,4 @@
-export type ProcessingType = 'background_removal' | 'model_3d' | 'garment_analysis' | 'virtual_try_on';
+export type ProcessingType = 'garment_analysis' | 'virtual_try_on';
 export type ReservationOutcome = 'reserved' | 'existing' | 'already_running' | 'daily_limit' | 'idempotency_conflict' | 'not_found' | 'invalid_request';
 export type ProcessingJob = {
   id: string;
@@ -80,27 +80,4 @@ export async function updateProcessingJob(
 
 export function canStartProviderCall(reservation: Reservation) {
   return reservation.outcome === 'reserved';
-}
-
-export function isTrustedProcessingJob(
-  job: Pick<ProcessingJob, 'user_id' | 'job_type' | 'garment_id' | 'server_reserved_at'> | null | undefined,
-  userId: string,
-  jobType: ProcessingType,
-  garmentId?: string | null,
-): job is Pick<ProcessingJob, 'user_id' | 'job_type' | 'garment_id' | 'server_reserved_at'> {
-  return Boolean(job
-    && job.server_reserved_at
-    && job.user_id === userId
-    && job.job_type === jobType
-    && (garmentId === undefined || job.garment_id === garmentId));
-}
-
-export function clipdropResultPath(userId: string, jobId: string) {
-  return `${userId}/processing/${jobId}.png`;
-}
-
-export function isExpectedClipdropResultPath(job: ProcessingJob, userId: string, jobId: string) {
-  return isTrustedProcessingJob(job, userId, 'background_removal', null)
-    && job.id === jobId
-    && job.result_path === clipdropResultPath(userId, jobId);
 }

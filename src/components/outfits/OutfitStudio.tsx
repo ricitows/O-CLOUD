@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import VirtualTryOn from './VirtualTryOn';
+import OutfitComposer from './OutfitComposer';
 import WeatherStylist from '@/components/stylist/WeatherStylist';
 import { useSignedImageRenewal } from '@/lib/images/use-signed-image-renewal';
 
@@ -93,7 +93,7 @@ export default function OutfitStudio({ enabled }: { enabled: boolean }) {
     {loading && <div className="empty-closet"><p>Cargando tus outfits…</p></div>}
     {!loading && !outfits.length && !creating && <div className="outfit-empty-editorial"><div className="outfit-empty-art"><span>O</span><i/><b>LOOK 01</b></div><div><h2>{garments.length ? 'Crear un outfit.' : 'Primero, añade prendas a tu closet.'}</h2><button type="button" className="primary-button" onClick={() => setCreating(true)} disabled={!garments.length}>{garments.length ? 'Crear outfit' : 'Aún no hay prendas'} <span>↗</span></button></div></div>}
     <section className="outfit-stylist-section"><div className="section-heading"><div><h2>Estilista</h2></div></div><WeatherStylist enabled={enabled} /></section>
-    <VirtualTryOn outfits={outfits} enabled={enabled} />
+    <OutfitComposer outfits={outfits} enabled={enabled} />
   </div>;
 }
 

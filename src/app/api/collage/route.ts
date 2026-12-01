@@ -34,38 +34,6 @@ async function downloadOwnPhoto(supabase: Awaited<ReturnType<typeof createClient
   return { bytes: Buffer.from(await data.arrayBuffer()), httpStatus: 200 };
 }
 
-async function removeBackground(supabase: Awaited<ReturnType<typeof createClient>>, photo: Photo, processingJobId: string) {
-  const format = (await sharp(photo.bytes).metadata()).format;
-  const mime = format === 'jpeg' ? 'image/jpeg' : format === 'png' ? 'image/png' : format === 'webp' ? 'image/webp' : null;
-  if (!mime) throw new Error('Formato de imagen no compatible para quitar el fondo.');
-  const form = new FormData();
-  form.set('image', new Blob([new Uint8Array(photo.bytes)], { type: mime }), `${photo.garment.id}.${format}`);
-  form.set('processing_job_id', processingJobId);
-  const { data, error } = await supabase.functions.invoke('remove-background', { body: form });
-  if (error || !(data instanceof Blob) || !data.type.toLowerCase().includes('image/png')) {
-    const context = error?.context;
-    if (context instanceof Response) {
-      const status = context.status;
-      let message = '';
-      try { const payload = await context.clone().json(); if (typeof payload.error === 'string') message = payload.error; } catch { /* use a safe status message */ }
-      if (message || [402, 429, 503].includes(status)) throw new Error('No pudimos preparar los fondos para esta composición. Inténtalo más tarde o usa la vista gratuita.');
-    }
-    throw new Error('No pudimos preparar los fondos para esta composición. Inténtalo más tarde o usa la vista gratuita.');
-  }
-  const result = Buffer.from(await data.arrayBuffer());
-  if (!(await hasRealTransparency(result))) throw new Error('El resultado no tiene transparencia válida. No se creó el collage para evitar mostrar la foto con su fondo.');
-  return result;
-}
-
-async function collageProcessingJobId(requestId: string, garmentId: string) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${requestId}:${garmentId}`));
-  const bytes = new Uint8Array(digest).slice(0, 16);
-  bytes[6] = (bytes[6] & 0x0f) | 0x50;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
-}
-
 export async function POST(request: Request) {
   const requestId = crypto.randomUUID();
   let stage = 'start';
@@ -84,13 +52,10 @@ export async function POST(request: Request) {
     logCollage(requestId, stage, { authenticated: true });
 
     stage = 'request_body';
-    let body: { outfit_id?: unknown; request_id?: unknown; diagnostic_mode?: unknown; allow_paid?: unknown };
+    let body: { outfit_id?: unknown };
     try { body = await request.json(); } catch { return NextResponse.json({ error: 'La solicitud no es válida.' }, { status: 400 }); }
     if (typeof body.outfit_id !== 'string' || !UUID.test(body.outfit_id)) return NextResponse.json({ error: 'Selecciona un outfit válido.' }, { status: 400 });
-    const processingRequestId = typeof body.request_id === 'string' && UUID.test(body.request_id) ? body.request_id : crypto.randomUUID();
-    const diagnosticMode = body.diagnostic_mode === true;
-    const allowClipdrop = !diagnosticMode;
-    logCollage(requestId, stage, { validOutfitId: true, allowClipdrop, diagnosticMode });
+    logCollage(requestId, stage, { validOutfitId: true });
 
     stage = 'outfit_lookup';
     const { data: outfit, error: outfitError } = await supabase.from('outfits').select('id,name').eq('id', body.outfit_id).eq('user_id', user.id).maybeSingle();
@@ -153,20 +118,7 @@ export async function POST(request: Request) {
     }
 
     const opaque = photos.filter(photo => !photo.transparent);
-    logCollage(requestId, 'transparency_check', { photoCount: photos.length, opaqueCount: opaque.length, allowClipdrop, diagnosticMode });
-    if (opaque.length && allowClipdrop) {
-      if (body.allow_paid !== true) return NextResponse.json({ error: 'Autoriza el procesamiento externo para recortar los fondos, o elige la vista gratuita.' }, { status: 403 });
-      try {
-        stage = 'clipdrop_remove_background';
-        for (const [index, photo] of opaque.entries()) {
-          photo.bytes = await removeBackground(supabase, photo, await collageProcessingJobId(processingRequestId, photo.garment.id));
-          logCollage(requestId, 'clipdrop_result', { garmentIndex: index + 1, bytes: photo.bytes.length, transparent: true });
-        }
-      } catch (error) {
-        logCollage(requestId, stage + '_failed', { errorType: error instanceof Error ? error.name : 'unknown' });
-        return NextResponse.json({ error: 'No pudimos preparar los fondos para esta composición. Inténtalo más tarde o usa la vista gratuita.' }, { status: 502 });
-      }
-    }
+    logCollage(requestId, 'photos_ready', { photoCount: photos.length, opaqueCount: opaque.length });
 
     stage = 'sharp_layer_composition';
     const composition = await composeCollage(photos);
@@ -181,8 +133,8 @@ export async function POST(request: Request) {
     }
     logCollage(requestId, 'png_created', { bytes: png.length, width, height, format: 'png' });
     const safeName = String(outfit.name || 'outfit').normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'outfit';
-    logCollage(requestId, 'response_sent', { status: 200, contentType: 'image/png', bytes: png.length, diagnosticMode });
-    return new NextResponse(new Uint8Array(png), { headers: { 'Content-Type': 'image/png', 'Content-Disposition': `attachment; filename="${safeName}-composicion.png"`, 'Cache-Control': 'private, no-store', 'X-Image-Width': String(width), 'X-Image-Height': String(height), 'X-Collage-Mode': diagnosticMode ? 'diagnostic' : 'final' } });
+    logCollage(requestId, 'response_sent', { status: 200, contentType: 'image/png', bytes: png.length });
+    return new NextResponse(new Uint8Array(png), { headers: { 'Content-Type': 'image/png', 'Content-Disposition': `attachment; filename="${safeName}-composicion.png"`, 'Cache-Control': 'private, no-store', 'X-Image-Width': String(width), 'X-Image-Height': String(height), 'X-Collage-Mode': 'free' } });
   } catch (error) {
     logCollage(requestId, stage + '_failed', { errorType: error instanceof Error ? error.name : 'unknown' });
     return NextResponse.json({ error: 'No se pudo crear la composición. Comprueba que las imágenes de tu outfit estén disponibles.' }, { status: 500 });

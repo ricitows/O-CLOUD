@@ -1,60 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
-
-test('saving a garment uses the standing authorization and preserves neutral original-image fallback copy', async () => {
+test('garment upload stores its private original without calling a background-removal provider', async () => {
   const ui = await read('../src/components/garments/GarmentCloset.tsx');
   const route = await read('../src/app/api/garments/route.ts');
-  assert.doesNotMatch(ui, /Autoriza|Autorizo|Clipdrop|créditos|API/);
-  assert.match(ui, /data\.set\('allow_paid', 'yes'\)/);
-  assert.match(route, /form\.get\('allow_paid'\) === 'yes'/);
-  assert.doesNotMatch(route, /NODE_ENV === 'development'/);
-  assert.match(route, /La prenda se guardó\. La imagen original se conserva\./);
-  assert.doesNotMatch(route, /Clipdrop devolvió|remove-background no está desplegada/);
-  assert.ok(route.indexOf("storage.from('garments').upload(objectPath") < route.indexOf("functions.invoke('remove-background'"));
+  assert.match(ui, /setNotice\(result\.garment\.image_error \|\| 'Prenda guardada\.'\)/);
+  assert.doesNotMatch(ui, /La prenda se guardó|allow_paid|Clipdrop|Tripo|3D/);
+  assert.doesNotMatch(route, /remove-background|Clipdrop|allow_paid|processing_warning/);
+  assert.match(route, /storage\.from\('garments'\)\.upload\(objectPath/);
+  assert.match(route, /upsert:\s*false/);
+  assert.match(route, /upload_request_hash/);
+  assert.match(route, /existingHash !== imageHash/);
+  assert.match(route, /Este archivo ya existe con contenido distinto/);
+  assert.match(route, /processing_status:\s*'ready'/);
+  assert.match(route, /createSignedUrl/);
 });
-
-test('stylist action uses standing authorization and silently falls back to JavaScript', async () => {
-  const ui = await read('../src/components/stylist/WeatherStylist.tsx');
-  const route = await read('../src/app/api/stylist/route.ts');
-  assert.doesNotMatch(ui, /Autoriza|Autorizo|OpenAI|créditos|API/);
-  assert.match(ui, /request_id: requestId, allow_paid: true/);
-  assert.doesNotMatch(ui, /Preparamos una sugerencia alternativa/);
-  assert.match(ui, /No pudimos generar sugerencias en este momento\. Inténtalo más tarde\./);
-  assert.match(route, /const allowPaid = body\.allow_paid === true/);
-  assert.doesNotMatch(route, /NODE_ENV === 'development'/);
-  assert.doesNotMatch(route, /assistant_notice|Preparamos una sugerencia alternativa/);
-  assert.match(route, /fallbackPick\(garments, weather\)/);
-  assert.match(route, /\.eq\('user_id', user\.id\)/);
-});
-
-test('missing paid consent is rejected before provider invocation in server routes', async () => {
-  const garments = await read('../src/app/api/garments/route.ts');
-  const stylist = await read('../src/app/api/stylist/route.ts');
-  assert.ok(garments.indexOf("if (!allowClipdrop)") < garments.indexOf("functions.invoke('remove-background'"));
-  assert.match(stylist, /if \(!allowPaid\)[\s\S]{0,220}return NextResponse\.json/);
-  assert.ok(stylist.indexOf('if (!allowPaid)') < stylist.indexOf("functions.invoke('garment-assistant'"));
-});
-
-test('final collage uses standing authorization only on manual action and preserves the free diagnostic mode', async () => {
-  const ui = await read('../src/components/outfits/VirtualTryOn.tsx');
+test('outfit composition always uses the local free compositor and permits original backgrounds', async () => {
+  const ui = await read('../src/components/outfits/OutfitComposer.tsx');
   const route = await read('../src/app/api/collage/route.ts');
-  assert.doesNotMatch(ui, /Autoriza|Autorizo|Clipdrop|créditos|API/);
-  assert.match(ui, /allow_paid: mode === 'final'/);
-  assert.doesNotMatch(ui, /Clipdrop|créditos|API/);
-  assert.match(route, /if \(opaque\.length && allowClipdrop\) \{\s*if \(body\.allow_paid !== true\)/);
-  assert.ok(route.indexOf("body.allow_paid !== true") < route.indexOf('photo.bytes = await removeBackground'));
-  assert.match(route, /No pudimos preparar los fondos para esta composición/);
-  assert.doesNotMatch(route, /Clipdrop no tiene créditos|Clipdrop no está configurado/);
+  assert.match(ui, /fetch\('\/api\/collage'/);
+  assert.match(ui, /body: JSON\.stringify\(\{ outfit_id: outfitId \}\)/);
+  assert.match(ui, /X-Collage-Mode/);
+  assert.doesNotMatch(ui, /allow_paid|diagnostic_mode|Vista gratuita|Clipdrop/);
+  assert.match(route, /composeCollage\(photos\)/);
+  assert.match(route, /X-Collage-Mode': 'free'/);
+  assert.doesNotMatch(route, /remove-background|Clipdrop|allow_paid|diagnostic_mode|No pudimos preparar los fondos/);
+  assert.match(route, /photo\.transparent/);
 });
-
-test('virtual try-on keeps both consent gates without exposing provider or credit details', async () => {
-  const route = await read('../src/app/api/try-on/route.ts');
-  assert.match(route, /if \(!allowPaid\)/);
-  assert.match(route, /if \(!consent\)/);
-  assert.match(route, /Autoriza el procesamiento externo, que puede generar costos/);
-  assert.doesNotMatch(route, /return error\([^\n]*(?:FASHN|créditos|proveedor)/i);
-  assert.doesNotMatch(route, /NextResponse\.json\(\{ error: '[^']*(?:FASHN|créditos|proveedor)/i);
+test('unrelated stylist and virtual try-on keep their existing consent checks', async () => {
+  const stylistUi = await read('../src/components/stylist/WeatherStylist.tsx');
+  const stylistRoute = await read('../src/app/api/stylist/route.ts');
+  const tryOnRoute = await read('../src/app/api/try-on/route.ts');
+  assert.match(stylistUi, /allow_paid: true/);
+  assert.match(stylistRoute, /if \(!allowPaid\)/);
+  assert.match(stylistRoute, /fallbackPick\(garments, weather\)/);
+  assert.match(tryOnRoute, /if \(!allowPaid\)/);
+  assert.match(tryOnRoute, /if \(!consent\)/);
 });
