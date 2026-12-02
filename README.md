@@ -55,12 +55,12 @@ No añadas claves `service_role` a variables públicas. `.env.local` está exclu
 - Creación, favorito y borrado de outfits basados en prendas reales. Calendario mensual/semanal persistente con una asignación por día; asignar otro outfit reemplaza al existente.
 - Estilista con clima real de Open-Meteo y selección de prendas propias. OpenAI es opcional; sin clave, se usa la curaduría por reglas, identificada en pantalla.
 
-## Pendientes de despliegue y aceptación final
+## Retiro de funciones y aceptación
 
-Este cambio es local y no requiere migraciones; conserva el esquema y los datos actuales. Para una futura publicación, verifica autenticación y CRUD con una cuenta de prueba.
+Modelado 3D y Virtual Try-On fueron retirados. La migración `202612020001_retire_3d_fashn.sql` elimina la tabla exclusiva, la columna de modelo 3D y los registros exclusivos de procesamiento, y conserva los tipos de trabajo usados por las funciones activas.
 
 La aplicación conserva las fotografías originales de prendas en Storage privado. La composición de outfits se procesa localmente en el servidor y no depende de un proveedor de eliminación de fondo. OpenAI es opcional para recomendaciones del estilista. No hay interfaz de perfil corporal, borrado autoservicio de cuenta ni edición/duplicado completo de outfits. El resumen `/privacy` no sustituye términos ni aviso legal revisados para el país de operación.
 
 ## Comprobaciones y despliegue
 
-Comprobaciones locales: `npm run lint`, `npx tsc --noEmit` y `npm run build`. El CRUD de Supabase y proveedores requiere una sesión configurada con acceso a red y credenciales válidas, y no se considera probado hasta generar resultados reales. Para desplegar, configura las variables de `.env.example` como secretos del servidor en un host compatible con Next.js, aplica las dos migraciones, añade URLs de redirección de Auth para el dominio real y realiza los flujos de aceptación con una cuenta de prueba.
+Comprobaciones locales: `npm test`, `npm run lint`, `npm run typecheck` y `npm run build`. El CRUD de Supabase requiere una sesión de prueba con acceso al proyecto; valida los flujos de lectura, escritura y borrado con una cuenta de prueba antes de aceptar una nueva instalación. Para conectar otro proyecto, aplica todas las migraciones SQL en orden y configura las URLs de redirección de Auth para el dominio correspondiente.
