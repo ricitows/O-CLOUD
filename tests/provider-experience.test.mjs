@@ -5,13 +5,14 @@ const read = path => readFile(new URL(path, import.meta.url), 'utf8');
 test('garment upload stores its private original without calling a background-removal provider', async () => {
   const ui = await read('../src/components/garments/GarmentCloset.tsx');
   const route = await read('../src/app/api/garments/route.ts');
-  assert.match(ui, /setNotice\(result\.garment\.image_error \|\| 'Prenda guardada\.'\)/);
+  assert.match(ui, /setNotice\(savedGarment\.image_error \|\| 'Prenda guardada\.'\)/);
   assert.doesNotMatch(ui, /La prenda se guardó|allow_paid|Clipdrop|Tripo|3D/);
   assert.doesNotMatch(route, /remove-background|Clipdrop|allow_paid|processing_warning/);
   assert.match(route, /storage\.from\('garments'\)\.upload\(objectPath/);
   assert.match(route, /upsert:\s*false/);
   assert.match(route, /upload_request_hash/);
-  assert.match(route, /existingHash !== imageHash/);
+  assert.match(route, /priorGarment\.upload_request_hash !== uploadRequestHash/);
+  assert.match(route, /existingHash === imageHash/);
   assert.match(route, /Este archivo ya existe con contenido distinto/);
   assert.match(route, /processing_status:\s*'ready'/);
   assert.match(route, /createSignedUrl/);

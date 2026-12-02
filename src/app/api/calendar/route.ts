@@ -6,6 +6,38 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const validDate = (value: string) => ISO_DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
+function calendarReadFailure(cause: { code?: unknown; status?: unknown; statusCode?: unknown }) {
+  const requestId = crypto.randomUUID();
+  const code = typeof cause.code === 'string' && /^[A-Z0-9]{3,12}$/i.test(cause.code) ? cause.code : null;
+  const status = Number(cause.statusCode ?? cause.status);
+  console.error('[calendar-db] Supabase request failed', {
+    requestId,
+    operation: 'calendar-read',
+    code,
+    status: Number.isFinite(status) ? status : null,
+  });
+
+  if (['42703', '42P01', 'PGRST200', 'PGRST204', 'PGRST205'].includes(code || '')) {
+    return NextResponse.json({
+      error: 'El esquema del calendario o su relación con outfits no está disponible en Supabase.',
+      code,
+      requestId,
+    }, { status: 503 });
+  }
+  if (code === '42501' || status === 401 || status === 403) {
+    return NextResponse.json({
+      error: 'Supabase rechazó la lectura del calendario. Comprueba la sesión y las políticas de acceso.',
+      code,
+      requestId,
+    }, { status: 403 });
+  }
+  return NextResponse.json({
+    error: `No se pudieron cargar las asignaciones del calendario. Referencia: ${requestId}.`,
+    code,
+    requestId,
+  }, { status: 500 });
+}
+
 async function authenticated() {
   if (!hasSupabaseConfig()) return { response: NextResponse.json({ error: 'Supabase no está configurado.' }, { status: 503 }) };
   const supabase = await createClient();
@@ -27,7 +59,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabase.from('outfit_calendar')
     .select('id,outfit_id,outfit_date,notes,outfits(id,name,occasion)')
     .eq('user_id', user.id).gte('outfit_date', from).lte('outfit_date', to).order('outfit_date');
-  if (error) return NextResponse.json({ error: 'No se pudieron cargar las asignaciones del calendario.' }, { status: 500 });
+  if (error) return calendarReadFailure(error);
   return NextResponse.json({ assignments: data ?? [] });
 }
 

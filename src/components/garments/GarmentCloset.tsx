@@ -10,7 +10,6 @@ type Garment = {
   category: string;
   subcategory: string | null;
   color: string | null;
-  processing_status: string;
   processed_path?: string | null;
   is_favorite: boolean;
   image_url: string | null;
@@ -18,6 +17,25 @@ type Garment = {
 };
 
 const categories = ['Parte superior', 'Parte inferior', 'Prendas completas', 'Calzado', 'Accesorios', 'Ropa deportiva', 'Ropa de dormir', 'Ropa interior', 'Formal', 'Temporada'];
+type ApiBody = {
+  [key: string]: unknown;
+  error?: string;
+  garments?: Garment[];
+  garment?: Garment;
+};
+async function readApiJson<T extends ApiBody = ApiBody>(response: Response, operation: string, mayHaveSucceeded = false): Promise<T> {
+  const text = await response.text();
+  if (text.trim()) {
+    try {
+      const body: unknown = JSON.parse(text);
+      if (body && typeof body === 'object' && !Array.isArray(body)) return body as T;
+    } catch { /* Report a useful HTTP error below instead of exposing a JSON parser exception. */ }
+  }
+  const status = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+  if (!response.ok) throw new Error(`No se pudo ${operation}: el servidor respondió ${status} sin un JSON de error válido.`);
+  const possibleSave = mayHaveSucceeded ? ' La prenda podría haberse guardado; actualiza el Closet antes de volver a intentarlo.' : '';
+  throw new Error(`El servidor respondió ${status} sin un JSON válido para ${operation}.${possibleSave}`);
+}
 function hasSupportedImageSignature(bytes: Uint8Array) {
   const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   const png = bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value);
@@ -52,8 +70,9 @@ export default function GarmentCloset({ enabled, addRequest = 0 }: { enabled: bo
     setLoading(true);
     try {
       const response = await fetch('/api/garments', { cache: 'no-store' });
-      const result = await response.json();
+      const result = await readApiJson(response, 'cargar las prendas');
       if (!response.ok) throw new Error(result.error || 'No se pudieron cargar las prendas.');
+      if (!Array.isArray(result.garments)) throw new Error('El servidor no devolvió una lista válida de prendas.');
       setItems(result.garments);
       setLoadError('');
       return true;
@@ -123,11 +142,13 @@ export default function GarmentCloset({ enabled, addRequest = 0 }: { enabled: bo
     data.set('processing_job_id', requestId);
     try {
       const response = await fetch('/api/garments', { method: 'POST', body: data });
-      const result = await response.json();
+      const result = await readApiJson(response, 'guardar la prenda', true);
       if (!response.ok) throw new Error(result.error || 'No se pudo guardar la prenda.');
-      setItems(current => [result.garment, ...current]);
+      if (!result.garment) throw new Error('El servidor no confirmó la prenda guardada. Actualiza el Closet antes de volver a intentarlo.');
+      const savedGarment = result.garment;
+      setItems(current => [savedGarment, ...current]);
       setAdding(false); setFile(null); setName(''); setSubcategory(''); setColor(''); uploadRequestId.current = null;
-      setNotice(result.garment.image_error || 'Prenda guardada.');
+      setNotice(savedGarment.image_error || 'Prenda guardada.');
       router.refresh();
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo guardar la prenda.'); }
     finally { setBusy(false); }
@@ -138,7 +159,7 @@ export default function GarmentCloset({ enabled, addRequest = 0 }: { enabled: bo
     setBusy(true);
     try {
       const response = await fetch(`/api/garments/${item.id}`, { method: 'DELETE' });
-      if (!response.ok) { const result = await response.json(); throw new Error(result.error || 'No se pudo eliminar.'); }
+      if (!response.ok) { const result = await readApiJson(response, 'eliminar la prenda'); throw new Error(result.error || 'No se pudo eliminar.'); }
       setItems(current => current.filter(candidate => candidate.id !== item.id));
       setNotice('Prenda eliminada.');
       router.refresh();
@@ -149,9 +170,11 @@ export default function GarmentCloset({ enabled, addRequest = 0 }: { enabled: bo
   async function toggleFavorite(item: Garment) {
     try {
       const response = await fetch(`/api/garments/${item.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ is_favorite: !item.is_favorite }) });
-      const result = await response.json();
+      const result = await readApiJson(response, 'actualizar el favorito');
       if (!response.ok) throw new Error(result.error || 'No se pudo actualizar el favorito.');
-      setItems(current => current.map(candidate => candidate.id === item.id ? { ...candidate, is_favorite: result.garment.is_favorite } : candidate));
+      if (!result.garment) throw new Error('El servidor no confirmó el cambio del favorito.');
+      const isFavorite = result.garment.is_favorite;
+      setItems(current => current.map(candidate => candidate.id === item.id ? { ...candidate, is_favorite: isFavorite } : candidate));
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo actualizar el favorito.'); }
   }
 
@@ -166,7 +189,7 @@ export default function GarmentCloset({ enabled, addRequest = 0 }: { enabled: bo
     setBusy(true);
     try {
       const response = await fetch(`/api/garments/${editingId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(editDraft) });
-      const result = await response.json();
+      const result = await readApiJson(response, 'actualizar la prenda');
       if (!response.ok) throw new Error(result.error || 'No se pudo actualizar la prenda.');
       setItems(current => current.map(item => item.id === editingId ? { ...item, ...result.garment } : item));
       setEditingId(null); setNotice('Cambios guardados.');

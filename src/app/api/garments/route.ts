@@ -13,6 +13,33 @@ const MIME_EXTENSIONS: Record<string, string> = {
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function databaseFailure(operation: string, cause: { code?: unknown; status?: unknown; statusCode?: unknown }) {
+  const requestId = crypto.randomUUID();
+  const code = typeof cause.code === 'string' && /^[A-Z0-9]{3,12}$/i.test(cause.code) ? cause.code : null;
+  const status = Number(cause.statusCode ?? cause.status);
+  console.error('[garments-db] Supabase request failed', { requestId, operation, code, status: Number.isFinite(status) ? status : null });
+
+  if (['42703', '42P01', 'PGRST204', 'PGRST205'].includes(code || '')) {
+    return NextResponse.json({
+      error: 'El esquema de Supabase no está actualizado para las subidas idempotentes del Closet. Se requiere la migración de prendas correspondiente.',
+      code,
+      requestId,
+    }, { status: 503 });
+  }
+  if (code === '42501' || status === 401 || status === 403) {
+    return NextResponse.json({
+      error: 'Supabase rechazó el acceso al Closet. Comprueba la sesión y las políticas RLS de tus prendas.',
+      code,
+      requestId,
+    }, { status: 403 });
+  }
+  return NextResponse.json({
+    error: `Supabase no pudo completar la operación del Closet. Referencia: ${requestId}.`,
+    code,
+    requestId,
+  }, { status: 500 });
+}
+
 async function sha256(value: string | Uint8Array) {
   const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
   const digest = await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer);
@@ -34,7 +61,7 @@ export async function GET() {
     .select('id,name,category,subcategory,color,original_path,processed_path,processing_status,is_favorite,created_at')
     .eq('user_id', user.id)
     .order('created_at', { ascending: false });
-  if (error) return NextResponse.json({ error: 'No se pudieron cargar las prendas.' }, { status: 500 });
+  if (error) return databaseFailure('closet-read', error);
 
   const items = await Promise.all((garments ?? []).map(async garment => {
     const path = garmentImagePath(garment.processed_path, garment.original_path);
@@ -45,7 +72,7 @@ export async function GET() {
   return NextResponse.json({ garments: items });
 }
 
-export async function POST(request: Request) {
+async function createGarment(request: Request) {
   if (!hasSupabaseConfig()) return unavailable();
   const contentLength = Number(request.headers.get('content-length') || 0);
   if (contentLength > MAX_FILE_SIZE + 128 * 1024) {
@@ -91,13 +118,15 @@ export async function POST(request: Request) {
   const { data: priorGarment, error: priorError } = await supabase.from('garments')
     .select('id,name,category,subcategory,color,original_path,processed_path,processing_status,is_favorite,created_at,upload_request_hash')
     .eq('upload_request_id', processingJobId).eq('user_id', user.id).maybeSingle();
-  if (priorError) return NextResponse.json({ error: 'No se pudo comprobar si esta subida ya se guardó.' }, { status: 500 });
+  if (priorError) return databaseFailure('upload-idempotency-check', priorError);
   if (priorGarment) {
     if (priorGarment.upload_request_hash !== uploadRequestHash) return NextResponse.json({ error: 'Este identificador ya corresponde a otra subida.' }, { status: 409 });
     const signed = await resolveSignedImageUrl(() => supabase.storage.from('garments').createSignedUrl(priorGarment.processed_path || priorGarment.original_path, SIGNED_IMAGE_TTL_SECONDS));
     return NextResponse.json({ garment: { ...priorGarment, image_url: signed.url, image_error: signed.error } }, { status: 200 });
   }
 
+  // Include the request hash in the path so a reused request id with different
+  // content cannot overwrite an existing owner's image, even during a race.
   const objectPath = `${user.id}/uploads/${processingJobId}-${uploadRequestHash}.${MIME_EXTENSIONS[file.type]}`;
   const { error: uploadError } = await supabase.storage.from('garments').upload(objectPath, file, {
     contentType: file.type,
@@ -109,11 +138,17 @@ export async function POST(request: Request) {
     const storageStatus = Number(uploadError.statusCode);
     console.error('Private garment image upload failed', { requestId, storageStatus: Number.isFinite(storageStatus) ? storageStatus : null });
 
+    // A prior attempt may have uploaded the file and failed before inserting
+    // the row. Reuse it only after verifying its bytes; never overwrite it.
     if (storageStatus === 409) {
       const { data: existingObject, error: existingObjectError } = await supabase.storage.from('garments').download(objectPath);
       if (!existingObjectError && existingObject) {
         const existingHash = await sha256(new Uint8Array(await existingObject.arrayBuffer()));
-        if (existingHash !== imageHash) return NextResponse.json({ error: 'Este archivo ya existe con contenido distinto. No se sobrescribió; vuelve a seleccionar la foto para iniciar otra subida.', requestId }, { status: 409 });
+        if (existingHash === imageHash) {
+          // The exact same idempotent upload already exists; continue recovery.
+        } else {
+          return NextResponse.json({ error: 'Este archivo ya existe con contenido distinto. No se sobrescribió; vuelve a seleccionar la foto para iniciar otra subida.', requestId }, { status: 409 });
+        }
       } else {
         return NextResponse.json({ error: 'Storage encontró un archivo de esta subida, pero no fue posible verificarlo de forma segura. No se sobrescribió.', requestId }, { status: 409 });
       }
@@ -132,7 +167,8 @@ export async function POST(request: Request) {
     }
   }
 
-  // Store the private original and finish synchronously without calling a paid provider.
+  // Keep the uploaded private original and finish synchronously. No
+  // background-removal provider is called during upload.
   const processedPath: string | null = null;
   const { data: garment, error: insertError } = await supabase.from('garments').insert({
     user_id: user.id,
@@ -148,9 +184,10 @@ export async function POST(request: Request) {
   }).select('id,name,category,subcategory,color,original_path,processed_path,processing_status,is_favorite,created_at').single();
 
   if (insertError || !garment) {
-    const { data: duplicate } = await supabase.from('garments')
+    const { data: duplicate, error: duplicateLookupError } = await supabase.from('garments')
       .select('id,name,category,subcategory,color,original_path,processed_path,processing_status,is_favorite,created_at,upload_request_hash')
       .eq('upload_request_id', processingJobId).eq('user_id', user.id).maybeSingle();
+    if (duplicateLookupError) return databaseFailure('upload-duplicate-check', duplicateLookupError);
     if (duplicate?.upload_request_hash === uploadRequestHash) {
       const signed = await resolveSignedImageUrl(() => supabase.storage.from('garments').createSignedUrl(duplicate.processed_path || duplicate.original_path, SIGNED_IMAGE_TTL_SECONDS));
       return NextResponse.json({ garment: { ...duplicate, image_url: signed.url, image_error: signed.error } }, { status: 200 });
@@ -160,4 +197,20 @@ export async function POST(request: Request) {
 
   const signed = await resolveSignedImageUrl(() => supabase.storage.from('garments').createSignedUrl(garmentImagePath(processedPath, objectPath)!, SIGNED_IMAGE_TTL_SECONDS));
   return NextResponse.json({ garment: { ...garment, image_url: signed.url, image_error: signed.error } }, { status: 201 });
+}
+
+export async function POST(request: Request) {
+  try {
+    return await createGarment(request);
+  } catch (error) {
+    // A failure may happen after the original file or garment row was persisted.
+    // Keep the response JSON-shaped and let retries reuse the same idempotency key.
+    const requestId = crypto.randomUUID();
+    const errorName = error instanceof Error ? error.name : 'UnknownError';
+    console.error('[garments-post] Unexpected failure', { requestId, errorName });
+    return NextResponse.json(
+      { error: 'Ocurrió un error inesperado al guardar la prenda. Actualiza el Closet antes de volver a intentarlo.', requestId },
+      { status: 500 },
+    );
+  }
 }

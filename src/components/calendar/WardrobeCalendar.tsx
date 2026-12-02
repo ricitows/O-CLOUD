@@ -40,7 +40,7 @@ export default function WardrobeCalendar({ enabled }: { enabled: boolean }) {
       ]);
       const calendarBody = await calendarResponse.json();
       const outfitBody = await outfitsResponse.json();
-      if (!calendarResponse.ok) throw new Error(calendarBody.error || 'No se pudo cargar el calendario.');
+      if (!calendarResponse.ok) throw new Error(`${calendarBody.error || 'No se pudo cargar el calendario.'}${calendarBody.requestId ? ` (referencia ${calendarBody.requestId})` : ''}`);
       if (!outfitsResponse.ok) throw new Error(outfitBody.error || 'No se pudieron cargar tus outfits.');
       setAssignments(calendarBody.assignments);
       setOutfits(outfitBody.outfits.map((outfit: OutfitOption) => ({ id: outfit.id, name: outfit.name, occasion: outfit.occasion })));
