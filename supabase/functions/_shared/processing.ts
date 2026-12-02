@@ -1,4 +1,4 @@
-export type ProcessingType = 'garment_analysis' | 'virtual_try_on';
+export type ProcessingType = 'garment_analysis';
 export type ReservationOutcome = 'reserved' | 'existing' | 'already_running' | 'daily_limit' | 'idempotency_conflict' | 'not_found' | 'invalid_request';
 export type ProcessingJob = {
   id: string;

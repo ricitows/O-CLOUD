@@ -44,8 +44,6 @@ Outfits y asignaciones de calendario usan tablas privadas con RLS. Se permite un
 
 La sugerencia de clima solicita permiso de geolocalización al pulsar el botón, consulta Open-Meteo en el servidor y no guarda las coordenadas. Open-Meteo publica su API estándar con licencia CC BY 4.0; confirma sus requisitos comerciales antes de un lanzamiento de pago. Las recomendaciones se calculan en JavaScript y no necesitan clave de IA. OpenAI es opcional: aunque `OPENAI_API_KEY` exista, no se llama salvo que el usuario marque el consentimiento de posible gasto en esa recomendación. Solo entonces se envían al modelo nombres, categorías, colores y clima, nunca imágenes corporales; el servidor valida los IDs seleccionados y mantiene límite de 20 llamadas cada 24 horas.
 
-FASHN es opcional y solo se invoca mediante su flujo explícito de consentimiento. El armario, el compositor de outfits y las recomendaciones básicas siguen disponibles sin ese proveedor.
-
 No añadas claves `service_role` a variables públicas. `.env.local` está excluido de Git.
 
 ## Funcionalidad implementada
@@ -56,13 +54,12 @@ No añadas claves `service_role` a variables públicas. `.env.local` está exclu
 - Closet privado con carga, validación de firma/tipo/tamaño, edición de nombre/categoría/subcategoría/color, filtros, orden, favoritos y borrado.
 - Creación, favorito y borrado de outfits basados en prendas reales. Calendario mensual/semanal persistente con una asignación por día; asignar otro outfit reemplaza al existente.
 - Estilista con clima real de Open-Meteo y selección de prendas propias. OpenAI es opcional; sin clave, se usa la curaduría por reglas, identificada en pantalla.
-- Probador de FASHN integrado al flujo: consentimiento explícito, una prenda por generación, límite de tres pruebas cada 24 h, consulta de créditos, foto personal no guardada en O-CLOÜD, resultados privados eliminables y avisos de limitaciones. Requiere `FASHN_API_KEY` y cuenta con créditos.
 
 ## Pendientes de despliegue y aceptación final
 
 Este cambio es local y no requiere migraciones; conserva el esquema y los datos actuales. Para una futura publicación, verifica autenticación y CRUD con una cuenta de prueba.
 
-La aplicación conserva las fotografías originales de prendas en Storage privado. La composición de outfits se procesa localmente en el servidor y no depende de un proveedor de eliminación de fondo. OpenAI y FASHN siguen siendo opciones independientes en sus flujos correspondientes. No hay interfaz de perfil corporal, borrado autoservicio de cuenta ni edición/duplicado completo de outfits. El resumen `/privacy` no sustituye términos ni aviso legal revisados para el país de operación.
+La aplicación conserva las fotografías originales de prendas en Storage privado. La composición de outfits se procesa localmente en el servidor y no depende de un proveedor de eliminación de fondo. OpenAI es opcional para recomendaciones del estilista. No hay interfaz de perfil corporal, borrado autoservicio de cuenta ni edición/duplicado completo de outfits. El resumen `/privacy` no sustituye términos ni aviso legal revisados para el país de operación.
 
 ## Comprobaciones y despliegue
 

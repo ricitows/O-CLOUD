@@ -59,7 +59,7 @@ export default function OutfitComposer({ outfits, enabled }: { outfits: Outfit[]
   }
 
   return (
-    <section className="virtual-try-on collage-panel" aria-labelledby="collage-title">
+    <section className="collage-panel" aria-labelledby="collage-title">
       <header className="collage-heading">
         <h2 id="collage-title">Tu outfit, en una composición</h2>
         <p>Une las prendas de tu outfit en una sola lámina editorial, usando las fotografías guardadas en tu Closet.</p>

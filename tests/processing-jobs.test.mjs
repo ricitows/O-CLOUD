@@ -124,18 +124,18 @@ test('server-only migration removes client write paths and ignores legacy untrus
   assert.match(sql, /revoke insert, update, delete, truncate, references, trigger on table public\.processing_jobs from public, anon, authenticated/i);
   assert.match(sql, /server_reserved_at is null[\s\S]*idempotency_conflict/i);
   assert.match(sql, /server_reserved_at is not null[\s\S]*created_at >= now\(\) - interval '24 hours'/i);
-  assert.match(sql, /when 'virtual_try_on' then 3/i);
+  assert.match(sql, /when 'model_3d' then 3/i);
   assert.match(sql, /p_status not in \('pending', 'processing', 'completed', 'failed', 'cancelled'\)/i);
   assert.match(sql, /not \(storage\.foldername\(name\) && array\['processing', 'models'\]::text\[\]\)/i);
   assert.match(sql, /revoke insert \(%1\$I\), update \(%1\$I\)[\s\S]*from public, anon, authenticated/i);
 });
 
-test('FASHN keeps explicit consent and server-only job writes on the controlled path', async () => {
-  const fashn = await readFile(new URL('../src/app/api/try-on/route.ts', import.meta.url), 'utf8');
-  assert.match(fashn, /if \(!allowPaid\)/);
-  assert.match(fashn, /if \(!consent\)/);
-  assert.match(fashn, /p_job_type: 'virtual_try_on'/);
-  assert.doesNotMatch(fashn, /\.from\('processing_jobs'\)\.insert/);
-  assert.doesNotMatch(fashn, /\.from\('processing_jobs'\)\.update/);
-  assert.match(fashn, /updateProcessingJob\(admin, user\.id, job\.id/);
+test('retirement migration removes only exclusive processing resources', async () => {
+  const sql = await readFile(new URL('../supabase/migrations/202612020001_retire_3d_fashn.sql', import.meta.url), 'utf8');
+  assert.match(sql, /delete from public\.processing_jobs where job_type in \('virtual_try_on', 'model_3d'\)/i);
+  assert.match(sql, /drop table public\.virtual_try_ons/i);
+  assert.match(sql, /drop column model_3d_path/i);
+  assert.match(sql, /check \(job_type in \('background_removal', 'garment_analysis'\)\)/i);
+  assert.doesNotMatch(sql, /drop table public\.(?!virtual_try_ons)/i);
+  assert.doesNotMatch(sql, /drop (?:bucket|storage\.bucket)/i);
 });

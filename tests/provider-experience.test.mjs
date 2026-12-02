@@ -29,13 +29,10 @@ test('outfit composition always uses the local free compositor and permits origi
   assert.doesNotMatch(route, /remove-background|Clipdrop|allow_paid|diagnostic_mode|No pudimos preparar los fondos/);
   assert.match(route, /photo\.transparent/);
 });
-test('unrelated stylist and virtual try-on keep their existing consent checks', async () => {
+test('unrelated stylist keeps its existing consent checks', async () => {
   const stylistUi = await read('../src/components/stylist/WeatherStylist.tsx');
   const stylistRoute = await read('../src/app/api/stylist/route.ts');
-  const tryOnRoute = await read('../src/app/api/try-on/route.ts');
   assert.match(stylistUi, /allow_paid: true/);
   assert.match(stylistRoute, /if \(!allowPaid\)/);
   assert.match(stylistRoute, /fallbackPick\(garments, weather\)/);
-  assert.match(tryOnRoute, /if \(!allowPaid\)/);
-  assert.match(tryOnRoute, /if \(!consent\)/);
 });

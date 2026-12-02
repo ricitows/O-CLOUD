@@ -11,6 +11,7 @@ test('3D modeling and paid background-removal entry points are absent from activ
     '../supabase/functions/generate-3d/index.ts',
     '../supabase/functions/remove-background/index.ts',
     '../src/components/outfits/VirtualTryOn.tsx',
+    '../src/app/api/try-on/route.ts',
   ]) assert.equal(await exists(path), false, `${path} should be removed`);
 
   const closet = await readFile(new URL('../src/components/garments/GarmentCloset.tsx', import.meta.url), 'utf8');
