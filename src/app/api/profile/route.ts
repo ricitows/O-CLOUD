@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { hasSupabaseConfig } from '@/lib/supabase/env';
+import { parseOwnAvatarPath } from '@/lib/auth/avatar-path';
 
 const validUsername = (value: string) => /^[a-z0-9_]{3,24}$/.test(value);
 const validAvatarSignature = (bytes: Uint8Array, mime: string) => {
@@ -49,13 +50,12 @@ export async function POST(request: Request) {
 
   let avatarPath = currentProfile?.avatar_path ?? null;
   if (requestedAvatarPath) {
-    const [ownerId, folder, fileName] = requestedAvatarPath.split('/');
-    const validFileName = /^[0-9a-f-]{36}\.(?:jpg|png|webp)$/i.test(fileName ?? '');
-    if (ownerId !== user.id || folder !== 'avatars' || !validFileName) {
+    const parsedAvatar = parseOwnAvatarPath(user.id, requestedAvatarPath);
+    if (!parsedAvatar) {
       return NextResponse.json({ error: 'La ruta de la foto no es válida para tu cuenta.' }, { status: 400 });
     }
 
-    const mime = fileName.endsWith('.jpg') ? 'image/jpeg' : fileName.endsWith('.png') ? 'image/png' : 'image/webp';
+    const mime = parsedAvatar.mime;
     const { data: image, error: imageError } = await supabase.storage.from('private-photos').download(requestedAvatarPath);
     if (imageError || !image || image.size <= 0 || image.size > 5 * 1024 * 1024) {
       return NextResponse.json({ error: 'No pudimos verificar la foto subida. Inténtalo de nuevo.' }, { status: 400 });
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
   }
 
   if (requestedAvatarPath && currentProfile?.avatar_path && currentProfile.avatar_path !== requestedAvatarPath
-    && currentProfile.avatar_path.startsWith(`${user.id}/avatars/`)) {
+    && parseOwnAvatarPath(user.id, currentProfile.avatar_path)) {
     await supabase.storage.from('private-photos').remove([currentProfile.avatar_path]);
   }
 
