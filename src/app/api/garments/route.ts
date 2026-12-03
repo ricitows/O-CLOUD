@@ -1,3 +1,4 @@
+import { enforceUserRateLimit } from '@/lib/security/rate-limit';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -82,6 +83,8 @@ async function createGarment(request: Request) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return NextResponse.json({ error: 'Inicia sesión para guardar una prenda.' }, { status: 401 });
+  const rateLimitResponse = await enforceUserRateLimit(user.id, { scope: 'garments:create', limit: 8, windowSeconds: 600 });
+  if (rateLimitResponse) return rateLimitResponse;
 
   let form: FormData;
   try { form = await request.formData(); }

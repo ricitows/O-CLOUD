@@ -1,3 +1,4 @@
+import { enforceUserRateLimit } from '@/lib/security/rate-limit';
 import { NextResponse } from 'next/server';
 import sharp from 'sharp';
 import { createClient } from '@/lib/supabase/server';
@@ -49,6 +50,8 @@ export async function POST(request: Request) {
       logCollage(requestId, stage, { authenticated: false });
       return NextResponse.json({ error: 'Inicia sesión para crear tu composición.' }, { status: 401 });
     }
+    const rateLimitResponse = await enforceUserRateLimit(user.id, { scope: 'collage:create', limit: 5, windowSeconds: 600 });
+    if (rateLimitResponse) return rateLimitResponse;
     logCollage(requestId, stage, { authenticated: true });
 
     stage = 'request_body';
