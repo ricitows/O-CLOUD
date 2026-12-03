@@ -47,11 +47,8 @@ export async function normalizeGarmentImage(file: File): Promise<File> {
   const expected = formats[format];
   const mimeMatches = file.type.toLowerCase() === expected.mime;
   const extensionMatches = hasExpectedExtension(file.name, format);
-  if (mimeMatches && extensionMatches) return file;
-
-  const baseName = file.name.replace(/\.[^.]*$/, '').slice(0, 100) || 'prenda';
-  return new File([bytes], `${baseName}.${expected.extension}`, {
-    type: expected.mime,
-    lastModified: file.lastModified,
-  });
+  if (!mimeMatches || !extensionMatches) {
+    throw new Error('El tipo o la extensión del archivo no coincide con el contenido de la imagen.');
+  }
+  return file;
 }
