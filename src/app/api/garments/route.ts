@@ -115,19 +115,35 @@ async function createGarment(request: Request) {
   const imageBytes = new Uint8Array(await file.arrayBuffer());
   const imageHash = await sha256(imageBytes);
   const uploadRequestHash = await sha256(JSON.stringify({ imageHash, name, category, subcategory, color }));
-  const { data: priorGarment, error: priorError } = await supabase.from('garments')
-    .select('id,name,category,subcategory,color,original_path,processed_path,processing_status,is_favorite,created_at,upload_request_hash')
-    .eq('upload_request_id', processingJobId).eq('user_id', user.id).maybeSingle();
-  if (priorError) return databaseFailure('upload-idempotency-check', priorError);
-  if (priorGarment) {
-    if (priorGarment.upload_request_hash !== uploadRequestHash) return NextResponse.json({ error: 'Este identificador ya corresponde a otra subida.' }, { status: 409 });
-    const signed = await resolveSignedImageUrl(() => supabase.storage.from('garments').createSignedUrl(priorGarment.processed_path || priorGarment.original_path, SIGNED_IMAGE_TTL_SECONDS));
-    return NextResponse.json({ garment: { ...priorGarment, image_url: signed.url, image_error: signed.error } }, { status: 200 });
-  }
-
   // Include the request hash in the path so a reused request id with different
   // content cannot overwrite an existing owner's image, even during a race.
   const objectPath = `${user.id}/uploads/${processingJobId}-${uploadRequestHash}.${MIME_EXTENSIONS[file.type]}`;
+  const { data: reservation, error: reservationError } = await supabase.rpc('reserve_garment_upload', {
+    p_user_id: user.id,
+    p_request_id: processingJobId,
+    p_request_hash: uploadRequestHash,
+    p_object_path: objectPath,
+  });
+  if (reservationError) return databaseFailure('upload-reservation', reservationError);
+  const outcome = reservation?.outcome;
+  if (outcome === 'invalid_request') return NextResponse.json({ error: 'No se pudo reservar esta subida.' }, { status: 400 });
+  if (outcome === 'idempotency_conflict') return NextResponse.json({ error: 'Este identificador ya corresponde a otra subida.' }, { status: 409 });
+  if (outcome === 'already_running') return NextResponse.json({ status: 'processing', request_id: processingJobId }, { status: 202 });
+  if (!['reserved', 'existing'].includes(outcome)) return databaseFailure('upload-reservation', { code: 'PGRST116' });
+  const leaseId = reservation?.reservation?.lease_id;
+  if (typeof leaseId !== 'string') return databaseFailure('upload-reservation', { code: 'PGRST116' });
+  if (outcome === 'existing' && reservation.reservation?.status === 'completed') {
+    const completedGarmentId = reservation.reservation.garment_id;
+    if (!completedGarmentId) return NextResponse.json({ error: 'La subida ya se completó, pero la prenda ya no existe. Inicia una solicitud nueva.' }, { status: 409 });
+    const { data: completedGarment, error: completedLookupError } = await supabase.from('garments')
+      .select('id,name,category,subcategory,color,original_path,processed_path,processing_status,is_favorite,created_at,upload_request_hash')
+      .eq('id', completedGarmentId).eq('user_id', user.id).maybeSingle();
+    if (completedLookupError) return databaseFailure('upload-completed-lookup', completedLookupError);
+    if (!completedGarment || completedGarment.upload_request_hash !== uploadRequestHash) return NextResponse.json({ error: 'No se pudo verificar la prenda de esta subida.' }, { status: 409 });
+    const signed = await resolveSignedImageUrl(() => supabase.storage.from('garments').createSignedUrl(completedGarment.processed_path || completedGarment.original_path, SIGNED_IMAGE_TTL_SECONDS));
+    return NextResponse.json({ garment: { ...completedGarment, image_url: signed.url, image_error: signed.error } }, { status: 200 });
+  }
+
   const { error: uploadError } = await supabase.storage.from('garments').upload(objectPath, file, {
     contentType: file.type,
     cacheControl: '3600',
@@ -153,6 +169,12 @@ async function createGarment(request: Request) {
         return NextResponse.json({ error: 'Storage encontró un archivo de esta subida, pero no fue posible verificarlo de forma segura. No se sobrescribió.', requestId }, { status: 409 });
       }
     } else {
+      await supabase.rpc('fail_garment_upload', {
+        p_user_id: user.id,
+        p_request_id: processingJobId,
+        p_request_hash: uploadRequestHash,
+        p_lease_id: leaseId,
+      });
       let message = 'Supabase Storage no pudo guardar la imagen. Inténtalo de nuevo.';
       if (storageStatus === 401 || storageStatus === 403) {
         message = 'Supabase Storage rechazó la subida. Revisa la sesión y las políticas del bucket privado “garments”.';
@@ -169,34 +191,21 @@ async function createGarment(request: Request) {
 
   // Keep the uploaded private original and finish synchronously. No
   // background-removal provider is called during upload.
-  const processedPath: string | null = null;
-  const { data: garment, error: insertError } = await supabase.from('garments').insert({
-    user_id: user.id,
-    upload_request_id: processingJobId,
-    upload_request_hash: uploadRequestHash,
-    name,
-    category,
-    subcategory: subcategory || null,
-    color: color || null,
-    original_path: objectPath,
-    processed_path: processedPath,
-    processing_status: 'ready',
-  }).select('id,name,category,subcategory,color,original_path,processed_path,processing_status,is_favorite,created_at').single();
-
-  if (insertError || !garment) {
-    const { data: duplicate, error: duplicateLookupError } = await supabase.from('garments')
-      .select('id,name,category,subcategory,color,original_path,processed_path,processing_status,is_favorite,created_at,upload_request_hash')
-      .eq('upload_request_id', processingJobId).eq('user_id', user.id).maybeSingle();
-    if (duplicateLookupError) return databaseFailure('upload-duplicate-check', duplicateLookupError);
-    if (duplicate?.upload_request_hash === uploadRequestHash) {
-      const signed = await resolveSignedImageUrl(() => supabase.storage.from('garments').createSignedUrl(duplicate.processed_path || duplicate.original_path, SIGNED_IMAGE_TTL_SECONDS));
-      return NextResponse.json({ garment: { ...duplicate, image_url: signed.url, image_error: signed.error } }, { status: 200 });
-    }
-    return NextResponse.json({ error: 'No se pudo guardar el registro de la prenda. Comprueba la conexión e inténtalo de nuevo.' }, { status: 500 });
-  }
-
-  const signed = await resolveSignedImageUrl(() => supabase.storage.from('garments').createSignedUrl(garmentImagePath(processedPath, objectPath)!, SIGNED_IMAGE_TTL_SECONDS));
-  return NextResponse.json({ garment: { ...garment, image_url: signed.url, image_error: signed.error } }, { status: 201 });
+  const { data: completed, error: completionError } = await supabase.rpc('complete_garment_upload', {
+    p_user_id: user.id,
+    p_request_id: processingJobId,
+    p_request_hash: uploadRequestHash,
+    p_lease_id: leaseId,
+    p_name: name,
+    p_category: category,
+    p_subcategory: subcategory || null,
+    p_color: color || null,
+  });
+  if (completionError) return databaseFailure('upload-reservation-completion', completionError);
+  if (!['completed', 'existing'].includes(completed?.outcome) || !completed?.garment) return NextResponse.json({ error: 'No se pudo completar de forma segura la subida. Reintenta con el mismo identificador.' }, { status: 503 });
+  const garment = completed.garment;
+  const signed = await resolveSignedImageUrl(() => supabase.storage.from('garments').createSignedUrl(garmentImagePath(garment.processed_path, garment.original_path)!, SIGNED_IMAGE_TTL_SECONDS));
+  return NextResponse.json({ garment: { ...garment, image_url: signed.url, image_error: signed.error } }, { status: completed.outcome === 'existing' ? 200 : 201 });
 }
 
 export async function POST(request: Request) {

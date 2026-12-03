@@ -111,11 +111,21 @@ test('JavaScript stylist fallback only returns garments from the supplied real c
 test('local SQL migration contains server-only atomic reservation and ownership locks', async () => {
   const sql = await readFile(new URL('../supabase/migrations/202611060001_atomic_processing_jobs.sql', import.meta.url), 'utf8');
   assert.match(sql, /pg_advisory_xact_lock/);
-  assert.match(sql, /when 'background_removal' then 10/);
   assert.match(sql, /when 'garment_analysis' then 20/);
   assert.match(sql, /auth\.role\(\) is distinct from 'service_role'/);
   assert.match(sql, /g\.id = p_garment_id and g\.user_id = p_user_id/);
   assert.match(sql, /grant execute on function public\.reserve_processing_job[^;]+to service_role/s);
+});
+
+test('garment upload migration leases request ids and completes the garment atomically', async () => {
+  const sql = await readFile(new URL('../supabase/migrations/202612030001_atomic_garment_upload_reservations.sql', import.meta.url), 'utf8');
+  assert.match(sql, /pg_advisory_xact_lock\(hashtextextended\('garment-upload:'/);
+  assert.match(sql, /idempotency_conflict/);
+  assert.match(sql, /already_running/);
+  assert.match(sql, /lease_expires_at/);
+  assert.match(sql, /insert into public\.garments[\s\S]*update public\.garment_upload_reservations set status = 'completed'/i);
+  assert.match(sql, /auth\.uid\(\) is distinct from p_user_id/);
+  assert.match(sql, /grant execute on function public\.complete_garment_upload[^;]+to authenticated/i);
 });
 
 test('server-only migration removes client write paths and ignores legacy untrusted rows', async () => {
@@ -138,4 +148,13 @@ test('retirement migration removes only exclusive processing resources', async (
   assert.match(sql, /check \(job_type in \('background_removal', 'garment_analysis'\)\)/i);
   assert.doesNotMatch(sql, /drop table public\.(?!virtual_try_ons)/i);
   assert.doesNotMatch(sql, /drop (?:bucket|storage\.bucket)/i);
+});
+
+test('background-removal retirement backs up and removes only its jobs and quota type', async () => {
+  const sql = await readFile(new URL('../supabase/migrations/202612030002_retire_background_removal.sql', import.meta.url), 'utf8');
+  assert.match(sql, /private\.retired_background_removal_jobs_20261202/i);
+  assert.match(sql, /backup incomplete/i);
+  assert.match(sql, /delete from public\.processing_jobs where job_type = 'background_removal'/i);
+  assert.match(sql, /check \(job_type = 'garment_analysis'\)/i);
+  assert.doesNotMatch(sql, /drop table public\.garments|drop table public\.outfits|drop table public\.profiles|drop (?:bucket|storage\.bucket)/i);
 });

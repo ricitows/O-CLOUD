@@ -11,10 +11,12 @@ test('garment upload stores its private original without calling a background-re
   assert.match(route, /storage\.from\('garments'\)\.upload\(objectPath/);
   assert.match(route, /upsert:\s*false/);
   assert.match(route, /upload_request_hash/);
-  assert.match(route, /priorGarment\.upload_request_hash !== uploadRequestHash/);
+  assert.match(route, /rpc\('reserve_garment_upload'/);
+  assert.match(route, /rpc\('complete_garment_upload'/);
+  assert.match(route, /outcome === 'idempotency_conflict'/);
   assert.match(route, /existingHash === imageHash/);
   assert.match(route, /Este archivo ya existe con contenido distinto/);
-  assert.match(route, /processing_status:\s*'ready'/);
+  assert.match(route, /already_running/);
   assert.match(route, /createSignedUrl/);
 });
 test('outfit composition always uses the local free compositor and permits original backgrounds', async () => {

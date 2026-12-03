@@ -10,6 +10,7 @@ test('3D modeling and paid background-removal entry points are absent from activ
     '../src/lib/tripo/polling.ts',
     '../supabase/functions/generate-3d/index.ts',
     '../supabase/functions/remove-background/index.ts',
+    '../supabase/functions/remove-background/image-validation.ts',
     '../src/components/outfits/VirtualTryOn.tsx',
     '../src/app/api/try-on/route.ts',
   ]) assert.equal(await exists(path), false, `${path} should be removed`);
@@ -21,4 +22,8 @@ test('3D modeling and paid background-removal entry points are absent from activ
   assert.doesNotMatch(garments, /remove-background|Clipdrop|model_3d_path|allow_paid/);
   assert.doesNotMatch(collage, /remove-background|Clipdrop|allow_paid|diagnostic_mode/);
   assert.match(collage, /composeCollage\(photos\)/);
+  const config = await readFile(new URL('../supabase/config.toml', import.meta.url), 'utf8');
+  const envExample = await readFile(new URL('../.env.example', import.meta.url), 'utf8');
+  assert.doesNotMatch(config, /remove-background/);
+  assert.doesNotMatch(envExample, /Clipdrop|CLIPDROP_API_KEY|Tripo|FASHN/);
 });
