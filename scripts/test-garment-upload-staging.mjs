@@ -3,16 +3,25 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
 import sharp from 'sharp';
+import { resolveStagingAppTarget } from './staging-app-target.mjs';
 
 const stagingRef = 'wjrgoivjswgcdmblbrqn';
 const supabaseUrl = process.env.OCLOUD_STAGING_URL;
 const anonKey = process.env.OCLOUD_STAGING_ANON_KEY;
 const serviceRoleKey = process.env.OCLOUD_STAGING_SERVICE_ROLE_KEY;
 const appUrl = process.env.OCLOUD_STAGING_APP_URL;
+const authorizedPreviewHost = process.env.OCLOUD_STAGING_PREVIEW_HOST;
+const vercelBypassSecret = process.env.OCLOUD_STAGING_VERCEL_BYPASS_SECRET;
 
 if (!supabaseUrl || !anonKey || !serviceRoleKey || !appUrl) throw new Error('Staging test environment is incomplete.');
 if (new URL(supabaseUrl).hostname !== `${stagingRef}.supabase.co`) throw new Error('Refusing to run against a non-staging Supabase project.');
-if (!['127.0.0.1', 'localhost'].includes(new URL(appUrl).hostname)) throw new Error('The test application must run locally.');
+const appTarget = resolveStagingAppTarget(appUrl, authorizedPreviewHost);
+if (appTarget.kind === 'preview' && !vercelBypassSecret) {
+  throw new Error('Authorized Preview tests require the Vercel protection bypass secret.');
+}
+const vercelHeaders = appTarget.kind === 'preview'
+  ? { 'x-vercel-protection-bypass': vercelBypassSecret }
+  : {};
 
 const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
 const createdUsers = [];
@@ -66,9 +75,9 @@ function makeForm(bytes, requestId, { type = 'image/png', name = 'garment.png' }
 }
 
 async function upload(account, bytes, requestId, options) {
-  return fetch(new URL('/api/garments', appUrl), {
+  return fetch(new URL('/api/garments', appTarget.origin), {
     method: 'POST',
-    headers: { cookie: account.cookie },
+    headers: { cookie: account.cookie, ...vercelHeaders },
     body: makeForm(bytes, requestId, options),
   });
 }
@@ -136,7 +145,7 @@ async function assertNoOrphans(account) {
 }
 
 try {
-  const appResponse = await fetch(new URL('/login', appUrl));
+  const appResponse = await fetch(new URL('/login', appTarget.origin), { headers: vercelHeaders });
   assert.equal(appResponse.status, 200, 'local staging build is serving');
   const accountA = await createTestAccount();
   const accountB = await createTestAccount();
