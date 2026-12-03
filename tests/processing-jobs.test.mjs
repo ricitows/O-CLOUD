@@ -118,7 +118,7 @@ test('local SQL migration contains server-only atomic reservation and ownership 
 });
 
 test('garment upload migration leases request ids and completes the garment atomically', async () => {
-  const sql = await readFile(new URL('../supabase/migrations/202612030001_atomic_garment_upload_reservations.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../supabase/migrations/20261203002043_atomic_garment_upload_reservations.sql', import.meta.url), 'utf8');
   assert.match(sql, /pg_advisory_xact_lock\(hashtextextended\('garment-upload:'/);
   assert.match(sql, /idempotency_conflict/);
   assert.match(sql, /already_running/);
@@ -151,7 +151,7 @@ test('retirement migration removes only exclusive processing resources', async (
 });
 
 test('background-removal retirement backs up and removes only its jobs and quota type', async () => {
-  const sql = await readFile(new URL('../supabase/migrations/202612030002_retire_background_removal.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../supabase/migrations/20261203002053_retire_background_removal.sql', import.meta.url), 'utf8');
   assert.match(sql, /private\.retired_background_removal_jobs_20261202/i);
   assert.match(sql, /backup incomplete/i);
   assert.match(sql, /delete from public\.processing_jobs where job_type = 'background_removal'/i);

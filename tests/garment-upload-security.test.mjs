@@ -26,7 +26,7 @@ test('rejects truncated/corrupt image bytes and images larger than 10 MiB', asyn
 });
 
 test('upload boundary requires service-only write RPCs, blocks direct Storage writes, and verifies final objects', async () => {
-  const sql = await readFile(new URL('../supabase/migrations/20261203011537_garment_upload_write_boundary.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../supabase/migrations/20261203034838_garment_upload_write_boundary.sql', import.meta.url), 'utf8');
   const route = await readFile(new URL('../src/app/api/garments/route.ts', import.meta.url), 'utf8');
   assert.match(sql, /revoke insert on table public\.garments from public, anon, authenticated/i);
   assert.match(sql, /drop policy if exists garments_insert_own on public\.garments/i);
