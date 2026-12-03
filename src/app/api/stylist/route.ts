@@ -1,3 +1,4 @@
+import { enforceUserRateLimit } from '@/lib/security/rate-limit';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { hasSupabaseConfig } from '@/lib/supabase/env';
@@ -23,6 +24,8 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return NextResponse.json({ error: 'Inicia sesión para recibir una sugerencia.' }, { status: 401 });
+  const rateLimitResponse = await enforceUserRateLimit(user.id, { scope: 'stylist:recommend', limit: 5, windowSeconds: 600 });
+  if (rateLimitResponse) return rateLimitResponse;
   let body: Record<string, unknown>;
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'La solicitud no tiene un formato válido.' }, { status: 400 }); }
   const latitude = Number(body.latitude); const longitude = Number(body.longitude);
