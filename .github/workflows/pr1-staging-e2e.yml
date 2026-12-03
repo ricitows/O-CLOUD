@@ -1,15 +1,17 @@
 name: PR 1 staging garment upload E2E
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - codex/close-garment-upload-bypass
 
 permissions:
   contents: read
 
 jobs:
   staging-e2e:
-    # Keep the staging environment and its secrets reachable only from this PR branch.
-    if: github.ref == 'refs/heads/codex/close-garment-upload-bypass'
+    # Restrict execution and secret access to an explicitly marked push on this PR branch.
+    if: github.ref == 'refs/heads/codex/close-garment-upload-bypass' && contains(github.event.head_commit.message, '[run-staging-e2e]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
