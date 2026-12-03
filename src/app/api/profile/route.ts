@@ -1,3 +1,4 @@
+import { enforceUserRateLimit } from '@/lib/security/rate-limit';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { hasSupabaseConfig } from '@/lib/supabase/env';
@@ -22,6 +23,8 @@ export async function POST(request: Request) {
   if (authError || !user) {
     return NextResponse.json({ error: 'Tu sesión expiró. Inicia sesión de nuevo.' }, { status: 401 });
   }
+  const rateLimitResponse = await enforceUserRateLimit(user.id, { scope: 'profile:update', limit: 10, windowSeconds: 600 });
+  if (rateLimitResponse) return rateLimitResponse;
 
   let body: unknown;
   try { body = await request.json(); }
