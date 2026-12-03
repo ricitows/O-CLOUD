@@ -18,7 +18,7 @@ jobs:
       name: staging-e2e
     steps:
       - name: Check out the pinned PR commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: c342a257fc24c8be91886401315499903bba52d9
           persist-credentials: false
