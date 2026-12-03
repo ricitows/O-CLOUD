@@ -1,0 +1,55 @@
+name: PR 1 staging garment upload E2E
+
+on:
+  push:
+    branches:
+      - codex/close-garment-upload-bypass
+
+permissions:
+  contents: read
+
+jobs:
+  staging-e2e:
+    # Restrict execution and secret access to an explicitly marked push on this PR branch.
+    if: github.ref == 'refs/heads/codex/close-garment-upload-bypass' && contains(github.event.head_commit.message, '[run-staging-e2e]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: staging-e2e
+    steps:
+      - name: Check out the pinned PR commit
+        uses: actions/checkout@v4
+        with:
+          ref: c342a257fc24c8be91886401315499903bba52d9
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run staging upload E2E
+        shell: bash
+        env:
+          OCLOUD_STAGING_URL: ${{ vars.OCLOUD_STAGING_URL }}
+          OCLOUD_STAGING_ANON_KEY: ${{ vars.OCLOUD_STAGING_ANON_KEY }}
+          OCLOUD_STAGING_SERVICE_ROLE_KEY: ${{ secrets.OCLOUD_STAGING_SERVICE_ROLE_KEY }}
+          OCLOUD_STAGING_APP_URL: ${{ vars.OCLOUD_STAGING_APP_URL }}
+          OCLOUD_STAGING_PREVIEW_HOST: ${{ vars.OCLOUD_STAGING_PREVIEW_HOST }}
+          OCLOUD_STAGING_VERCEL_BYPASS_SECRET: ${{ secrets.OCLOUD_STAGING_VERCEL_BYPASS_SECRET }}
+        run: |
+          set -o pipefail
+          node scripts/test-garment-upload-staging.mjs 2>&1 | tee e2e-results.log
+
+      - name: Preserve sanitized E2E output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr1-staging-e2e-${{ github.run_id }}
+          path: e2e-results.log
+          if-no-files-found: warn
+          retention-days: 7

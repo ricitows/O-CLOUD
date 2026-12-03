@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { hasSupabaseConfig } from '@/lib/supabase/env';
 import { normalizeGarmentImage } from '@/lib/images/normalize-garment-image';
 import { garmentImagePath } from '@/lib/images/garment-image-path';
@@ -118,10 +119,15 @@ async function createGarment(request: Request) {
   // Include the request hash in the path so a reused request id with different
   // content cannot overwrite an existing owner's image, even during a race.
   const objectPath = `${user.id}/uploads/${processingJobId}-${uploadRequestHash}.${MIME_EXTENSIONS[file.type]}`;
-  const { data: reservation, error: reservationError } = await supabase.rpc('reserve_garment_upload', {
+  // All write-side operations use the server key after the request has been
+  // authenticated and the bytes have been decoded and hashed. Authenticated
+  // clients cannot invoke these RPCs or write directly to the bucket/table.
+  const uploadAdmin = createAdminClient();
+  const { data: reservation, error: reservationError } = await uploadAdmin.rpc('reserve_garment_upload', {
     p_user_id: user.id,
     p_request_id: processingJobId,
     p_request_hash: uploadRequestHash,
+    p_content_hash: imageHash,
     p_object_path: objectPath,
   });
   if (reservationError) return databaseFailure('upload-reservation', reservationError);
@@ -144,10 +150,12 @@ async function createGarment(request: Request) {
     return NextResponse.json({ garment: { ...completedGarment, image_url: signed.url, image_error: signed.error } }, { status: 200 });
   }
 
-  const { error: uploadError } = await supabase.storage.from('garments').upload(objectPath, file, {
+  const uploadMetadata = { sha256: imageHash, request_hash: uploadRequestHash, user_id: user.id };
+  const { error: uploadError } = await uploadAdmin.storage.from('garments').upload(objectPath, file, {
     contentType: file.type,
     cacheControl: '3600',
     upsert: false,
+    metadata: uploadMetadata,
   });
   if (uploadError) {
     const requestId = crypto.randomUUID();
@@ -157,11 +165,25 @@ async function createGarment(request: Request) {
     // A prior attempt may have uploaded the file and failed before inserting
     // the row. Reuse it only after verifying its bytes; never overwrite it.
     if (storageStatus === 409) {
-      const { data: existingObject, error: existingObjectError } = await supabase.storage.from('garments').download(objectPath);
+      const { data: existingObject, error: existingObjectError } = await uploadAdmin.storage.from('garments').download(objectPath);
       if (!existingObjectError && existingObject) {
         const existingHash = await sha256(new Uint8Array(await existingObject.arrayBuffer()));
         if (existingHash === imageHash) {
-          // The exact same idempotent upload already exists; continue recovery.
+          const { error: metadataError } = await uploadAdmin.storage.from('garments').update(objectPath, file, {
+            contentType: file.type,
+            cacheControl: '3600',
+            metadata: uploadMetadata,
+          });
+          if (metadataError) {
+            await uploadAdmin.rpc('fail_garment_upload', {
+              p_user_id: user.id,
+              p_request_id: processingJobId,
+              p_request_hash: uploadRequestHash,
+              p_content_hash: imageHash,
+              p_lease_id: leaseId,
+            });
+            return NextResponse.json({ error: 'No se pudo verificar el archivo guardado para reintentar la carga.' }, { status: 502 });
+          }
         } else {
           return NextResponse.json({ error: 'Este archivo ya existe con contenido distinto. No se sobrescribió; vuelve a seleccionar la foto para iniciar otra subida.', requestId }, { status: 409 });
         }
@@ -169,10 +191,11 @@ async function createGarment(request: Request) {
         return NextResponse.json({ error: 'Storage encontró un archivo de esta subida, pero no fue posible verificarlo de forma segura. No se sobrescribió.', requestId }, { status: 409 });
       }
     } else {
-      await supabase.rpc('fail_garment_upload', {
+      await uploadAdmin.rpc('fail_garment_upload', {
         p_user_id: user.id,
         p_request_id: processingJobId,
         p_request_hash: uploadRequestHash,
+        p_content_hash: imageHash,
         p_lease_id: leaseId,
       });
       let message = 'Supabase Storage no pudo guardar la imagen. Inténtalo de nuevo.';
@@ -189,12 +212,38 @@ async function createGarment(request: Request) {
     }
   }
 
+  // Verify the bytes and server-written metadata from Storage itself before
+  // allowing the database function to create a visible garment row.
+  const { data: storedObject, error: storedObjectError } = await uploadAdmin.storage.from('garments').download(objectPath);
+  if (storedObjectError || !storedObject) {
+    await uploadAdmin.rpc('fail_garment_upload', {
+      p_user_id: user.id,
+      p_request_id: processingJobId,
+      p_request_hash: uploadRequestHash,
+      p_content_hash: imageHash,
+      p_lease_id: leaseId,
+    });
+    return NextResponse.json({ error: 'No se pudo verificar el archivo guardado.' }, { status: 502 });
+  }
+  const storedHash = await sha256(new Uint8Array(await storedObject.arrayBuffer()));
+  if (storedHash !== imageHash) {
+    await uploadAdmin.rpc('fail_garment_upload', {
+      p_user_id: user.id,
+      p_request_id: processingJobId,
+      p_request_hash: uploadRequestHash,
+      p_content_hash: imageHash,
+      p_lease_id: leaseId,
+    });
+    return NextResponse.json({ error: 'El archivo guardado no coincide con la imagen validada.' }, { status: 409 });
+  }
+
   // Keep the uploaded private original and finish synchronously. No
   // background-removal provider is called during upload.
-  const { data: completed, error: completionError } = await supabase.rpc('complete_garment_upload', {
+  const { data: completed, error: completionError } = await uploadAdmin.rpc('complete_garment_upload', {
     p_user_id: user.id,
     p_request_id: processingJobId,
     p_request_hash: uploadRequestHash,
+    p_content_hash: imageHash,
     p_lease_id: leaseId,
     p_name: name,
     p_category: category,
