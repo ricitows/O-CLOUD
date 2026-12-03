@@ -47,7 +47,7 @@ jobs:
 
       - name: Preserve sanitized E2E output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pr1-staging-e2e-${{ github.run_id }}
           path: e2e-results.log
