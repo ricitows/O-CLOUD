@@ -14,6 +14,7 @@ export function createAdminClient() {
     process.env.OCLOUD_CANDIDATE_SUPABASE_SECRET_KEY,
     process.env.SUPABASE_SERVICE_ROLE_KEY,
     process.env.SUPABASE_SECRET_KEY,
+    { selectedUrl: url, defaultUrl: process.env.NEXT_PUBLIC_SUPABASE_URL },
   );
   if (!key) throw new Error('Falta una credencial privada de Supabase para procesar trabajos.');
   return createSupabaseClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
