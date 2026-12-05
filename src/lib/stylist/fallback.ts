@@ -100,3 +100,11 @@ export function recommendOutfit(garments: FallbackGarment[], weather: Weather, o
   const explanation = `Con ${temperature}°${feel} y clima ${weather.label}${forOccasion}: ${names}. ${notes.join(' ')}`.trim();
   return { items: selected, explanation: explanation.length > 300 ? `${explanation.slice(0, 297)}…` : explanation };
 }
+
+
+// Backward-compatible helper retained for existing internal callers and tests.
+// New stylist flows should use recommendOutfit so they can include the occasion
+// and display the explanation alongside the selected real Closet items.
+export function fallbackPick(garments: FallbackGarment[], weather: Weather): FallbackGarment[] {
+  return recommendOutfit(garments, weather)?.items ?? [];
+}
