@@ -2,13 +2,11 @@
 
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useSignedImageRenewal } from '@/lib/images/use-signed-image-renewal';
 
 type Recommendation = {
   weather: { temperature: number; apparentTemperature: number; precipitation: number; label: string };
-  source: 'ai' | 'rules';
-  aiAvailable: boolean;
   explanation: string;
   items: Array<{ id: string; name: string; category: string; color: string | null; image_url: string | null; image_error?: string | null }>;
 };
@@ -21,7 +19,6 @@ export default function WeatherStylist({ enabled }: { enabled: boolean }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const recommendationRequestId = useRef<string | null>(null);
   const refreshRecommendationImages = useCallback(async () => {
     if (!enabled || !recommendation) return;
     try {
@@ -47,15 +44,12 @@ export default function WeatherStylist({ enabled }: { enabled: boolean }) {
     setLoading(true);
     navigator.geolocation.getCurrentPosition(async position => {
       try {
-        const requestId = recommendationRequestId.current || crypto.randomUUID();
-        recommendationRequestId.current = requestId;
-        const response = await fetch('/api/stylist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude, occasion, request_id: requestId, allow_paid: true }) });
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.error || 'No se pudo crear la sugerencia.');
-        recommendationRequestId.current = null;
+        const response = await fetch('/api/stylist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude, occasion }) });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(typeof body.error === 'string' && body.error ? body.error : 'No pudimos generar sugerencias en este momento. Inténtalo más tarde.');
         setRecommendation(body);
         setNotice('');
-      } catch { setError('No pudimos generar sugerencias en este momento. Inténtalo más tarde.'); }
+      } catch (cause) { setError(cause instanceof Error && cause.message ? cause.message : 'No pudimos generar sugerencias en este momento. Inténtalo más tarde.'); }
       finally { setLoading(false); }
     }, reason => {
       setLoading(false);
@@ -75,7 +69,7 @@ export default function WeatherStylist({ enabled }: { enabled: boolean }) {
     finally { setSaving(false); }
   }
 
-  return <section className="panel weather-stylist"><div className="weather-stylist-copy"><label>Ocasión <select value={occasion} onChange={event => { recommendationRequestId.current = null; setOccasion(event.target.value); }}><option value="">Cualquier ocasión</option><option>Trabajo</option><option>Casual</option><option>Formal</option><option>Evento</option><option>Deporte</option></select></label><button className="primary-button" onClick={() => void getSuggestion()} disabled={loading}>{loading ? 'Consultando…' : 'Consultar clima y crear look　→'}</button><small>La ubicación se solicita al consultar el clima.</small></div>
+  return <section className="panel weather-stylist"><div className="weather-stylist-copy"><label>Ocasión <select value={occasion} onChange={event => setOccasion(event.target.value)}><option value="">Cualquier ocasión</option><option>Trabajo</option><option>Casual</option><option>Formal</option><option>Evento</option><option>Deporte</option></select></label><button className="primary-button" onClick={() => void getSuggestion()} disabled={loading}>{loading ? 'Consultando…' : 'Consultar clima y crear look　→'}</button><small>La ubicación se solicita al consultar el clima.</small></div>
     {recommendation ? <div className="weather-result"><div className="weather-current"><span>☼</span><b>{Math.round(recommendation.weather.temperature)}°</b><small>{recommendation.weather.label}{recommendation.weather.precipitation > 0 ? ` · ${recommendation.weather.precipitation} mm` : ''}</small></div><div className="recommendation-mode">{recommendation.items.length} prendas</div><p>{recommendation.explanation}</p><div className="recommendation-items">{recommendation.items.map(item => <div key={item.id}>{item.image_url ? <Image src={item.image_url} alt={item.name} width={56} height={62} unoptimized /> : <span>◇</span>}<small>{item.name}</small></div>)}</div><button className="outline-button" onClick={() => void saveAsOutfit()} disabled={saving}>{saving ? 'Guardando…' : 'Guardar como outfit　＋'}</button></div> : <div className="weather-placeholder"><span>☼</span><p>{enabled ? 'Permite la ubicación al consultar para recibir una sugerencia.' : 'Inicia sesión para usar tus prendas.'}</p></div>}
     {error && <p className="garment-notice" role="alert">{error}</p>}{notice && <p className="garment-notice" role="status">{notice}</p>}
   </section>;

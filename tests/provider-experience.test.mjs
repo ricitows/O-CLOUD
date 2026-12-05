@@ -31,10 +31,13 @@ test('outfit composition always uses the local free compositor and permits origi
   assert.doesNotMatch(route, /remove-background|Clipdrop|allow_paid|diagnostic_mode|No pudimos preparar los fondos/);
   assert.match(route, /photo\.transparent/);
 });
-test('unrelated stylist keeps its existing consent checks', async () => {
+test('stylist is free: Open-Meteo weather plus local rules, no paid provider and no consent flag', async () => {
   const stylistUi = await read('../src/components/stylist/WeatherStylist.tsx');
   const stylistRoute = await read('../src/app/api/stylist/route.ts');
-  assert.match(stylistUi, /allow_paid: true/);
-  assert.match(stylistRoute, /if \(!allowPaid\)/);
-  assert.match(stylistRoute, /fallbackPick\(garments, weather\)/);
+  assert.doesNotMatch(stylistUi, /allow_paid/);
+  assert.doesNotMatch(stylistRoute, /allow_paid|allowPaid|functions\.invoke|garment-assistant|openai/i);
+  assert.match(stylistRoute, /api\.open-meteo\.com\/v1\/forecast/);
+  assert.match(stylistRoute, /recommendOutfit\(garments as Garment\[\], weather, occasion\)/);
+  assert.match(stylistRoute, /enforceUserRateLimit\(user\.id/);
+  assert.match(stylistUi, /PERMISSION_DENIED/);
 });
