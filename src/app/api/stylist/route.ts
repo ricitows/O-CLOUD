@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   if (rateLimitResponse) return rateLimitResponse;
   let body: Record<string, unknown>;
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'La solicitud no tiene un formato válido.' }, { status: 400 }); }
-  const latitude = Number(body.latitude); const longitude = Number(body.longitude);
+  const latitude = typeof body.latitude === 'number' ? body.latitude : NaN; const longitude = typeof body.longitude === 'number' ? body.longitude : NaN;
   const occasion = typeof body.occasion === 'string' ? body.occasion.trim().slice(0, 80) : '';
   if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
     return NextResponse.json({ error: 'Comparte tu ubicación desde el dispositivo para consultar el clima.' }, { status: 400 });
